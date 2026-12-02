@@ -1,0 +1,9 @@
+{
+  "entry": [
+    "src/client/*/harness.ts",
+    "src/client/characters/tools/buildCast.mjs",
+    "src/client/render/checks.mjs",
+    "tools/optimize-assets.mjs"
+  ],
+  "ignoreDependencies": ["@gltf-transform/cli"]
+}

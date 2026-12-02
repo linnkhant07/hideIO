@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hideIO UI harness</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 120% at 50% 0%,#3a3f93 0%,#1b1f4b 60%,#0d1030 100%);color:#fff;font:12px system-ui}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui-root{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#dev{position:fixed;left:6px;bottom:6px;z-index:99;background:#000c;padding:6px;border-radius:8px;max-width:520px;display:flex;flex-wrap:wrap;gap:4px;max-height:45vh;overflow:auto}
+#dev button{font:11px system-ui;padding:2px 6px}
+#dev label{display:flex;gap:4px;align-items:center;color:#fff}
+#dev input[type=range]{width:90px}
+body.clean #dev{display:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ui-root"></div>
+<div id="dev"></div>
+<script type="module" src="./harness.ts"></script>
+</body>
+</html>

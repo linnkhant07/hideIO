@@ -2,10 +2,10 @@ import { describe, it, expect } from "vitest";
 import { createWorld, canRip, step, hasLOS, botInput, MODE_ORDER, T, type Input, type Mode, type World } from "./game";
 
 const names = (n = 2) => Array.from({ length: n }, (_, i) => ({ id: i === 0 ? "a" : i === 1 ? "b" : "p" + i, name: "P" + i, isBot: i > 0 }));
-const idle = (yaw = 0, rip = false): Input => ({ moveX: 0, moveZ: 0, yaw, sprint: false, rip });
+const idle = (yaw = 0, rip = false): Input => ({ moveX: 0, moveZ: 0, yaw, sprint: false, rip, dodge: false, struggle: false });
 /** a stands directly behind b, both facing -Z. */
 const duel = (mode: Mode, n = 2) => {
-  const world = createWorld(mode, names(n));
+  const world = createWorld(mode, names(n), 7);
   const [a, b] = world.players;
   a.x = 0; a.z = 0; b.x = 0; b.z = -1; a.yaw = 0; b.yaw = 0;
   world.players.slice(2).forEach((p, i) => { p.x = -18 + i * 3; p.z = 14; });
@@ -116,7 +116,7 @@ describe("modes", () => {
 describe("bot simulation (every mode finishes)", () => {
   for (const mode of MODE_ORDER) {
     it(mode, () => {
-      const world = createWorld(mode, Array.from({ length: 10 }, (_, i) => ({ id: "b" + i, name: "B" + i, isBot: true })));
+      const world = createWorld(mode, Array.from({ length: 10 }, (_, i) => ({ id: "b" + i, name: "B" + i, isBot: true })), 11);
       let t = 0; let evs = 0;
       while (!world.over && t < 700) {
         const inputs = new Map<string, Input>();

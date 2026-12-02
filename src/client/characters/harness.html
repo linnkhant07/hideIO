@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>hideIO character harness</title>
+<style>
+  @font-face{font-family:"Jua";src:url("/assets/fonts/Jua-Regular.woff2") format("woff2");font-weight:400;font-display:swap}
+  @font-face{font-family:"Black Han Sans";src:url("/assets/fonts/BlackHanSans-Regular.woff2") format("woff2");font-weight:400;font-display:swap}
+  html,body{margin:0;height:100%;background:#f6d9e8;font-family:system-ui,sans-serif;overflow:hidden}
+  #ui{position:fixed;left:8px;top:8px;display:flex;flex-direction:column;gap:6px;background:#fffd;padding:8px;border-radius:10px;font-size:12px;max-width:430px}
+  #ui button{margin:1px;padding:3px 7px;border:0;border-radius:8px;background:#ff4f87;color:#fff;font-weight:700;cursor:pointer}
+  #ui button.alt{background:#38b6ff}
+  #info{position:fixed;right:8px;top:8px;background:#fffd;padding:6px 8px;border-radius:8px;font:12px monospace;white-space:pre}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="states"></div>
+  <div id="cams"></div>
+  <label>speed <input id="speed" type="range" min="0" max="8" step="0.05" value="0" /> <span id="speedv">0</span> m/s</label>
+  <label>tagTear <input id="tear" type="range" min="0" max="1" step="0.01" value="0" /> <span id="tearv">0</span></label>
+  <label><input id="lap" type="checkbox" /> run laps (ring)</label>
+  <label><input id="tagon" type="checkbox" checked /> tagOn</label>
+</div>
+<div id="info"></div>
+<script type="module" src="./harness.ts"></script>
+</body>
+</html>

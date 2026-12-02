@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>hideIO render harness</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1030; overflow: hidden; font: 13px system-ui, sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; right: 10px; top: 10px; z-index: 60; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; background: rgba(15,10,30,.75); color: #fff; padding: 6px 8px; border-radius: 8px; max-width: 60vw; }
+  #ui button, #ui select { font: inherit; }
+  #help { position: fixed; left: 10px; bottom: 10px; color: #fff; opacity: .7; z-index: 60; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <label>Quality <select id="q"><option>high</option><option>med</option><option>low</option></select></label>
+  <span id="views"></span>
+  <label><input type="checkbox" id="rm" /> reduce motion</label>
+</div>
+<div id="help">Drag: look · WASD: move · Shift: fast · Q/E: down/up · open with ?debug=1 for the perf overlay</div>
+<script type="module" src="./harness.ts"></script>
+</body>
+</html>
