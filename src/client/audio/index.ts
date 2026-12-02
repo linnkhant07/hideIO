@@ -1,6 +1,7 @@
 import type { AudioApi, FxEvent, PlayerView, Snapshot } from "../api";
 import { createEngine, type Engine } from "./audioEngine";
 import { createHeartbeat } from "./heartbeat";
+import { createMallSfx } from "./mall";
 import { createMusic } from "./music";
 import { createSfx } from "./sfx";
 import { setUiSoundHandler } from "./uiSound";
@@ -19,6 +20,8 @@ export function createAudio(): AudioApi & AudioExtras {
   let sfx: ReturnType<typeof createSfx>;
   let music: ReturnType<typeof createMusic>;
   let beat: ReturnType<typeof createHeartbeat>;
+  let mall: ReturnType<typeof createMallSfx>;
+  let myFloor = 1;
   const players = new Map<string, PlayerView>();
   const stride = new Map<string, { d: number; alt: boolean }>();
   let me: PlayerView | null = null;
@@ -54,7 +57,7 @@ export function createAudio(): AudioApi & AudioExtras {
       const ctx = new Ctor({ latencyHint: "interactive" });
       actx = ctx;
       engine = createEngine(ctx);
-      sfx = createSfx(engine); music = createMusic(engine); beat = createHeartbeat(engine, sfx);
+      sfx = createSfx(engine); music = createMusic(engine); beat = createHeartbeat(engine, sfx); mall = createMallSfx(engine);
       music.start(); // idempotent; its scheduler idles until the context is running, so a rejected resume cannot strand it
       ctx.addEventListener?.("statechange", () => { if (ctx.state !== "running" && !disposed) arm(); });
       document.addEventListener("visibilitychange", onVisibility);
@@ -94,7 +97,7 @@ export function createAudio(): AudioApi & AudioExtras {
         case "eliminated": sfx.eliminated(isMe(e.id), posOf(e.id)); break;
         case "roundStart": sfx.roundStart(); music.setMode("play"); break;
         case "roundEnd": beat.warn(0, 99); sfx.roundEnd(); music.setMode("menu"); break;
-        case "caption": break;
+        default: mall.onEvent(e, myFloor); break;
       }
     },
     update(s: Snapshot) {
@@ -102,6 +105,7 @@ export function createAudio(): AudioApi & AudioExtras {
       me = null;
       for (const p of s.players) { players.set(p.id, p); if (p.isMe) me = p; }
       if (!engine) return;
+      myFloor = s.hud.floor;
       if (me) engine.setListener(me.x, me.z, me.yaw);
       beat.update(s.hud.threat ? s.hud.threat.dist : null);
       const dt = s.t - lastT; lastT = s.t;
@@ -113,6 +117,7 @@ export function createAudio(): AudioApi & AudioExtras {
         st.d += p.speed * dt;
         if (st.d >= STRIDE) {
           st.d -= STRIDE; st.alt = !st.alt;
+          if (!p.isMe && p.floor !== myFloor) continue;
           if (!p.isMe && me && Math.hypot(p.x - me.x, p.z - me.z) > 24) continue;
           sfx.footstep(p.isMe ? undefined : { x: p.x, z: p.z }, p.anim === "run", st.alt);
         }

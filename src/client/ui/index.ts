@@ -3,6 +3,7 @@ import "./styles.css";
 import { createCaptions } from "./captions";
 import { el } from "./dom";
 import { createHud } from "./hud";
+import { createMallHud } from "./mall";
 import { createKillfeed } from "./killfeed";
 import { createMenus } from "./menus";
 import { getSettings, subscribeSettings } from "./settings";
@@ -17,6 +18,8 @@ export interface UiExtras {
   openSettings(): Promise<void>;
   /** Hide the in-round HUD (e.g. when leaving a round without a results screen). */
   hideHud(): void;
+  setLevel(l: import("../../shared/level/types").LevelData | null): void;
+  setPitch(p: number): void;
   dispose(): void;
 }
 
@@ -38,6 +41,8 @@ export function createUi(): UiApi & UiExtras {
 
   const hud = createHud(root);
   const captions = createCaptions(root);
+  const mall = createMallHud(root);
+  let pitch = 0;
   let players = new Map<string, { name: string; team: number; isMe: boolean }>();
   const info = (id: string) => players.get(id) ?? { name: id === "me" ? "YOU" : id, team: 0, isMe: id === "me" };
   const killfeed = createKillfeed(root, info);
@@ -46,7 +51,7 @@ export function createUi(): UiApi & UiExtras {
   let armed = false;
   const refresh = () => root.classList.toggle("hud-on", armed && !menus.overlayActive);
   menus.onOverlayChange(refresh);
-  const disarm = () => { armed = false; hud.resetState(); captions.clear(); killfeed.clear(); refresh(); };
+  const disarm = () => { armed = false; mall.setVisible(false); mall.reset(); hud.resetState(); captions.clear(); killfeed.clear(); refresh(); };
   let myId = "me";
 
   const flash = (c: string) => { if (!getSettings().reduceFlashes) hud.flash(c); };
@@ -58,11 +63,14 @@ export function createUi(): UiApi & UiExtras {
     intro: () => menus.intro(),
     openSettings: () => menus.openSettings(),
     hideHud: disarm,
+    setLevel: (l) => mall.setLevel(l),
+    setPitch: (p) => { pitch = p; },
     dispose() { removeEventListener("resize", fit); unsubSettings(); },
     update(s: Snapshot) {
       players = new Map();
       for (const p of s.players) { players.set(p.id, { name: p.name, team: p.team, isMe: p.isMe }); if (p.isMe) myId = p.id; }
       hud.update(s.hud as HudView);
+      mall.setVisible(s.hud.mode === "mall"); if (s.hud.mode === "mall") mall.update(s, pitch);
       if (!armed) { armed = true; refresh(); }
     },
     caption(text, tone) { captions.show(text, tone); },
@@ -76,7 +84,11 @@ export function createUi(): UiApi & UiExtras {
           break;
         case "ripWhiff": if (e.attacker === myId) captions.show("MISS!", "info", "앗!"); break;
         case "dodge": if (e.id === myId) captions.show("JUKE!", "info", "휙!"); break;
-        case "roundStart": hud.resetState(); break;
+        case "roundStart": hud.resetState(); mall.reset(); break;
+        case "missionOpen": captions.show("NEW MISSION!", "hype", "미션!"); break;
+        case "digit": captions.show("DIGIT UNLOCKED!", "hype", "숫자!"); flash("#5EEBC4"); break;
+        case "jailbreak": captions.show("JAILBREAK!", "hype", "탈옥!"); break;
+        case "alarm": captions.show("ALARM!", "betray", "경보!"); break;
         default: break;
       }
     },

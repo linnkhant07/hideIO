@@ -4,7 +4,7 @@ import type { AnimState, PlayerView, RenderApi } from "../api";
 import { createCharacters } from "./index";
 
 const CAST = ["Yoo Jae-suk", "Kim Jong-kook", "Haha", "Ji Suk-jin", "Song Ji-hyo", "Lee Kwang-soo", "Yang Se-chan", "Jeon So-min", "Ji Ye-eun", "Cho Se-ho"];
-const STATES: AnimState[] = ["idle", "walk", "run", "rip", "struggle", "dodge", "stunned", "out"];
+const STATES: AnimState[] = ["idle", "walk", "run", "rip", "struggle", "dodge", "stunned", "out", "interact", "carry", "ride"];
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -49,6 +49,7 @@ function setCam(preset: string) {
   if (preset === "back8") { cam.position.set(0, 1.5, 8); cam.fov = 75; controls.target.set(0, 1.3, 0); }
   if (preset === "iso") cam.position.set(9, 6, 11);
   if (preset === "close") { cam.position.set(1.6, 1.4, 3.2); controls.target.set(0, 1.1, 0); cam.fov = 45; }
+  if (preset === "face") { cam.position.set(0.5, 1.55, -2.2); controls.target.set(0, 1.45, 0); cam.fov = 35; }
   if (preset === "mid") { cam.position.set(3.4, 1.3, -3.6); controls.target.set(0, 0.9, 0); cam.fov = 45; }
   if (preset === "midback") { cam.position.set(-3.4, 1.3, 3.6); controls.target.set(0, 0.9, 0); cam.fov = 45; }
   if (preset === "side") cam.position.set(12, 1.2, 0);
@@ -63,13 +64,15 @@ const state = { anim: "idle" as AnimState, speed: 0, tear: 0, tagOn: true, t: 0 
 const views: PlayerView[] = CAST.map((name, i) => ({
   id: "p" + i, name, x: 0, z: 0, yaw: 0, speed: 0, anim: "idle", alive: true, tagOn: true, tagTear: 0, team: i % 2 ? 2 : 1,
   role: "none", tagType: i === 3 ? "double" : "normal", isMe: i === 0, ripTargetId: null, protectedT: 0,
+  floor: 1, y: 0, carry: null, carryColour: 0xff5a5f, onConnector: null, inCab: null, interacting: false,
 }));
 let single = -1;
 function place(dt: number) {
   state.t += dt;
   views.forEach((v, i) => {
     v.anim = state.anim;
-    v.speed = state.anim === "idle" || state.anim === "out" || state.anim === "rip" ? 0 : state.speed;
+    v.carry = state.anim === "carry" ? (i % 2 ? "crate" : "ball") : null;
+    v.speed = state.anim === "idle" || state.anim === "out" || state.anim === "rip" || state.anim === "interact" ? 0 : state.speed;
     v.tagTear = state.tear;
     v.tagOn = state.tagOn;
     v.alive = state.anim !== "out";
@@ -128,6 +131,7 @@ const h = {
     state.anim = s;
     if (s === "walk" && state.speed < 0.3) h.setSpeed(2.4);
     if (s === "run" && state.speed < 4) h.setSpeed(5.8);
+    if (s === "carry" && state.speed < 0.3) h.setSpeed(2.8);
   },
   setSpeed(v: number) { state.speed = v; $("speed").value = String(v); $("speedv").textContent = v.toFixed(2); },
   setTear(v: number) { state.tear = v; $("tear").value = String(v); $("tearv").textContent = v.toFixed(2); },

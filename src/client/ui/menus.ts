@@ -7,7 +7,7 @@ const CARD_COLORS = ["#FFD93D", "#FF5C9E", "#5EEBC4", "#8EC5FF", "#B9A2FF", "#FF
 const MODE_KO: Partial<Record<Mode, string>> = { ffa: "개인전", oneSided: "일방룰", oneVsAll: "1 대 전원", teams: "팀전 · 부활", zombie: "좀비 부모", spy: "스파이", specials: "특수 이름표" };
 
 export interface Menus {
-  showMenu(): Promise<{ mode: Mode }>;
+  showMenu(): Promise<{ mode: Mode; role: "runner" | "catcher" }>;
   showResult(winText: string, stats: Record<string, number>): Promise<"again" | "menu">;
   showPause(): Promise<"resume" | "menu">;
   intro(): Promise<void>;
@@ -179,8 +179,10 @@ export function createMenus(root: HTMLElement): Menus {
   }
 
   // ---------- main menu ----------
-  function showMenu(): Promise<{ mode: Mode }> {
-    return once("menu", () => new Promise<{ mode: Mode }>((resolve) => {
+  function showMenu(): Promise<{ mode: Mode; role: "runner" | "catcher" }> {
+    return once("menu", () => new Promise<{ mode: Mode; role: "runner" | "catcher" }>((resolve) => {
+      const legacy = new URLSearchParams(location.search).has("legacy");
+      let role: "runner" | "catcher" = "runner";
       const { s, close } = layer("screen menu");
       s.setAttribute("role", "main");
       bgfx(s);
@@ -196,26 +198,35 @@ export function createMenus(root: HTMLElement): Menus {
       const choose = async (mode: Mode) => {
         if (done) return; done = true; uiSound("confirm");
         popKeys();
-        resolve({ mode }); await close();
+        resolve({ mode, role }); await close();
       };
-      MODE_ORDER.forEach((m, i) => {
-        const d = MODES[m];
+      const ORDER: Mode[] = legacy ? ["mall" as Mode, ...MODE_ORDER] : ["mall" as Mode];
+      const mallInfo = { name: "MALL MISSION", blurb: "Closed mall, 3 catchers vs 7 runners. Runners: finish missions, collect 5 code digits, open the exit. Catchers: rip their tags.", timeLimit: 480, ref: "Running Man" };
+      ORDER.forEach((m, i) => {
+        const d = (m as string) === "mall" ? mallInfo : MODES[m as keyof typeof MODES];
         const c = el("button", "card", grid); c.style.setProperty("--c", CARD_COLORS[i]); c.style.setProperty("--i", String(i));
         c.dataset.mode = m;
         const r = el("div", "row", c);
         el("span", "num", r, String(i + 1).padStart(2, "0"));
         el("span", "time", r, d.timeLimit ? fmtTime(d.timeLimit) : "no limit");
         el("div", "nm", c, d.name);
-        el("div", "ref", c, `${MODE_KO[m] ?? ""}${d.ref ? " · " + d.ref : ""}`);
+        el("div", "ref", c, `${(m as string) === "mall" ? "몰 미션" : MODE_KO[m] ?? ""}${d.ref ? " · " + d.ref : ""}`);
         el("div", "bl", c, d.blurb);
         el("span", "go", c, "PLAY");
         c.onmouseenter = () => { uiSound("hover"); };
         c.onclick = () => void choose(m);
         cards.push(c);
       });
+      const roleRow = el("div", "rolerow", grid);
+      const rb: HTMLButtonElement[] = [];
+      for (const r of ["runner", "catcher"] as const) {
+        const b = el("button", "btn ghost", roleRow, r === "runner" ? "Play RUNNER" : "Play CATCHER"); rb.push(b);
+        b.onclick = () => { role = r; uiSound("click"); rb.forEach((x, k) => x.classList.toggle("ghost", (k === 0) !== (role === "runner"))); };
+      }
+      rb[0].classList.remove("ghost");
       const tip = el("div", "tip", grid);
       el("h3", "", tip, "How to play");
-      const keys: [string, string][] = [["WASD", "Move"], ["Shift", "Sprint"], ["Space", "Juke dodge / struggle"], ["E", "Hold to rip"], ["Q", "Look behind"]];
+      const keys: [string, string][] = [["WASD", "Move"], ["Shift", "Sprint"], ["Space", "Juke dodge / struggle"], ["E", "Hold to rip (catchers)"], ["F", "Interact: search, hold, deliver"], ["1-5", "Elevator floor / puzzle keys"], ["B", "Boost token"], ["Tab", "Mission board"], ["Q", "Look behind"]];
       for (const [k, v] of keys) { const r = el("div", "k", tip); el("kbd", "", r, k); el("span", "", r, v); }
       el("p", "", tip, "Your tag is on your BACK. Never turn it to a hunter. Grabbed? Mash Space to struggle free.");
       const hint = el("div", "hint", s);
@@ -236,10 +247,10 @@ export function createMenus(root: HTMLElement): Menus {
           case "KeyS": e.preventDefault(); uiSound("click"); void openSettings(); break;
           case "Tab": trapTab(e, s); break;
           case "Enter": case "NumpadEnter": case "Space":
-            if (i >= 0) { e.preventDefault(); void choose(MODE_ORDER[i]); } else if (!activate(e)) { e.preventDefault(); void choose(MODE_ORDER[0]); }
+            if (i >= 0) { e.preventDefault(); void choose(ORDER[i]); } else if (!activate(e)) { e.preventDefault(); void choose(ORDER[0]); }
             break;
           default: {
-            const n = /^(Digit|Numpad)([1-7])$/.exec(e.code); if (n) { e.preventDefault(); void choose(MODE_ORDER[+n[2] - 1]); }
+            const n = legacy ? /^(Digit|Numpad)([1-8])$/.exec(e.code) : null; if (n) { e.preventDefault(); void choose(ORDER[+n[2] - 1] ?? ORDER[0]); }
           }
         }
       };

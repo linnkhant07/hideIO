@@ -14,7 +14,7 @@ const autoplay = q.get("autoplay") === "1";
 const seedParam = Number(q.get("seed"));
 const seed = q.has("seed") && Number.isFinite(seedParam) ? seedParam : (Math.random() * 2 ** 31) | 0;
 const modeParam = q.get("mode") as Mode | null;
-const mode = modeParam && MODE_ORDER.includes(modeParam) ? modeParam : undefined;
+const mode = modeParam && (modeParam === "mall" || MODE_ORDER.includes(modeParam)) ? modeParam : undefined;
 
 const canvas = document.getElementById("game") as HTMLCanvasElement; // provided by index.html
 canvas.style.cssText = "display:block;position:fixed;inset:0;width:100%;height:100%";

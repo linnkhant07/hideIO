@@ -34,11 +34,11 @@ let simT = 0;
 
 const players = (): PlayerView[] => names.map((n, i) => {
   const a = simT * (0.4 + i * 0.05) + i, r = i === 0 ? 0 : 5 + i;
-  return { id: i === 0 ? "me" : "bot" + i, name: n, x: Math.cos(a) * r, z: Math.sin(a) * r, yaw: -a, speed: i === 0 ? 0 : 4.5, anim: i === 0 ? "idle" : "run", alive: true, tagOn: true, tagTear: 0, team: i % 2, role: "none", tagType: "normal", isMe: i === 0, ripTargetId: null, protectedT: 0 };
+  return { id: i === 0 ? "me" : "bot" + i, name: n, x: Math.cos(a) * r, z: Math.sin(a) * r, yaw: -a, speed: i === 0 ? 0 : 4.5, anim: i === 0 ? "idle" : "run", alive: true, tagOn: true, tagTear: 0, team: i % 2, role: "none", tagType: "normal", isMe: i === 0, ripTargetId: null, protectedT: 0, floor: 1 as const, y: 0, carry: null, carryColour: 0, onConnector: null, inCab: null, interacting: false };
 });
 const snapshot = (): Snapshot => ({
-  t: simT, players: players(), dropped: [],
-  hud: { mode: "ffa", time: state.time, timeLimit: state.limit || null, aliveCount: state.alive, total: 10, stamina: state.stamina, dodgeCd: state.dodgeCd, ripProgress: state.rip, threat: state.threatOn ? { dist: state.dist, bearing: state.bearing } : null, roleLine: "You are a RUNNER · Rip a tag!" },
+  t: simT, players: players(), dropped: [], items: [], cabs: [], spectating: null,
+  hud: { mode: "ffa", time: state.time, timeLimit: state.limit || null, aliveCount: state.alive, total: 10, stamina: state.stamina, dodgeCd: state.dodgeCd, ripProgress: state.rip, threat: state.threatOn ? { dist: state.dist, bearing: state.bearing } : null, roleLine: "You are a RUNNER · Rip a tag!", floor: 1, digits: [], jailed: 0, catchersReleasedIn: 0, missions: [], cues: [], boost: false, interactProgress: 0, carryLine: "", cab: null, pa: null, role: "runner" },
 });
 const fire = (e: FxEvent) => { ui.onEvent(e); audio.onEvent(e); juice.onEvent(e); };
 const ev: Record<string, FxEvent> = {

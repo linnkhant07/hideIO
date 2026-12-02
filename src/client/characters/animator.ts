@@ -4,25 +4,30 @@ import type { AnimState } from "../api";
 // Weight-blended AnimationMixer driver. All logical states keep their own looping/clamped action; we fade the
 // weights ourselves (0.25 s) so that locomotion can be a speed-driven, phase-locked idle/walk/run blend.
 
-type Key = "idle" | "walk" | "run" | "rip" | "struggle" | "dodge" | "stunned" | "outDown" | "outSit";
+type Key = "idle" | "walk" | "run" | "carry" | "rip" | "interact" | "ride" | "struggle" | "dodge" | "stunned" | "outDown" | "outSit";
+type AnyAnim = AnimState;
 const FADE = 0.25;
-const KEYS = Object.keys({ idle: 0, walk: 0, run: 0, rip: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 } satisfies Record<Key, number>) as Key[];
+const KEYS = Object.keys({ idle: 0, walk: 0, run: 0, carry: 0, rip: 0, interact: 0, ride: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 } satisfies Record<Key, number>) as Key[];
 /** Locomotion clips never play faster than this multiple of their authored speed (above it the legs look like a blur). */
 const MAX_WALK_RATE = 1.25;
 const MAX_RUN_RATE = 1.5;
 type DodgeDir = "left" | "right" | "forward" | "backward";
-const DODGE_CLIP: Record<DodgeDir, string> = { left: "Dodge_Left", right: "Dodge_Right", forward: "Dodge_Forward", backward: "Dodge_Backward" };
+// Universal Animation Library clips (CC0). One roll serves every dodge direction (the model lean differs per direction).
+const DODGE_CLIP: Record<DodgeDir, string> = { left: "Roll", right: "Roll", forward: "Roll", backward: "Roll" };
 
 const CLIP: Record<Key, string> = {
-  idle: "Idle",
-  walk: "Walking_A",
-  run: "Running_A",
+  idle: "Idle_Loop",
+  walk: "Jog_Fwd_Loop",
+  run: "Sprint_Loop",
+  carry: "Walk_Carry_Loop",
   rip: "Interact",
-  struggle: "Hit_A",
-  dodge: "Dodge_Left",
-  stunned: "Hit_B",
-  outDown: "Sit_Floor_Down",
-  outSit: "Sit_Floor_Idle",
+  interact: "PickUp_Table",
+  ride: "Idle_Rail_Loop",
+  struggle: "Hit_Chest",
+  dodge: "Roll",
+  stunned: "Hit_Head",
+  outDown: "Sitting_Enter",
+  outSit: "Sitting_Idle_Loop",
 };
 
 export interface Locomotion {
@@ -30,6 +35,8 @@ export interface Locomotion {
   runSpeed: number;
   walkOffset: number; // seconds into the clip where the left foot is furthest forward
   runOffset: number;
+  carrySpeed: number;
+  carryOffset: number;
 }
 
 const smooth = (a: number, b: number, x: number) => {
@@ -43,10 +50,10 @@ export function measureLocomotion(skeletonRoot: THREE.Object3D, worldScale: numb
   holder.scale.setScalar(worldScale);
   holder.add(skeletonRoot);
   const mixer = new THREE.AnimationMixer(skeletonRoot);
-  const footL = skeletonRoot.getObjectByName("footl") as THREE.Object3D;
-  const footR = skeletonRoot.getObjectByName("footr") as THREE.Object3D;
-  const out = { walk: { v: 1, off: 0 }, run: { v: 3, off: 0 } };
-  for (const [k, name] of [["walk", CLIP.walk], ["run", CLIP.run]] as const) {
+  const footL = skeletonRoot.getObjectByName("foot_l") as THREE.Object3D;
+  const footR = skeletonRoot.getObjectByName("foot_r") as THREE.Object3D;
+  const out = { walk: { v: 1, off: 0 }, run: { v: 3, off: 0 }, carry: { v: 1, off: 0 } };
+  for (const [k, name] of [["walk", CLIP.walk], ["run", CLIP.run], ["carry", CLIP.carry]] as const) {
     const clip = clips.get(name);
     if (!clip) continue;
     const act = mixer.clipAction(clip);
@@ -57,7 +64,7 @@ export function measureLocomotion(skeletonRoot: THREE.Object3D, worldScale: numb
       act.time = (i / N) * clip.duration;
       mixer.update(0);
       holder.updateMatrixWorld(true);
-      // express in the (unrotated) skeleton frame: forward = +Z of the KayKit rig; holder has no extra rotation
+      // express in the (unrotated) skeleton frame: forward = +Z of the rig; holder has no extra rotation
       const root = skeletonRoot.matrixWorld.clone().invert();
       const l = new THREE.Vector3().setFromMatrixPosition(footL.matrixWorld).applyMatrix4(root).multiplyScalar(worldScale);
       const r = new THREE.Vector3().setFromMatrixPosition(footR.matrixWorld).applyMatrix4(root).multiplyScalar(worldScale);
@@ -84,21 +91,22 @@ export function measureLocomotion(skeletonRoot: THREE.Object3D, worldScale: numb
   mixer.stopAllAction();
   mixer.uncacheRoot(skeletonRoot);
   holder.remove(skeletonRoot);
-  return { walkSpeed: out.walk.v, runSpeed: out.run.v, walkOffset: out.walk.off, runOffset: out.run.off };
+  return { walkSpeed: out.walk.v, runSpeed: out.run.v, walkOffset: out.walk.off, runOffset: out.run.off, carrySpeed: out.carry.v, carryOffset: out.carry.off };
 }
 
 export class CharacterAnimator {
   readonly mixer: THREE.AnimationMixer;
   private readonly actions = {} as Record<Key, THREE.AnimationAction>;
-  private readonly w: Record<Key, number> = { idle: 1, walk: 0, run: 0, rip: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 };
-  private group: "loco" | "rip" | "struggle" | "dodge" | "stunned" | "out" = "loco";
+  private readonly w: Record<Key, number> = { idle: 1, walk: 0, run: 0, carry: 0, rip: 0, interact: 0, ride: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 };
+  private group: "loco" | "carry" | "rip" | "interact" | "ride" | "struggle" | "dodge" | "stunned" | "out" = "loco";
   private oneShot: AnimState | null = null;
   private oneShotAge = 0;
   private phase = 0;
+  private phaseC = 0;
   private t = 0;
   private lean = 0;
   private lastSpeed = 0;
-  private readonly tgt: Record<Key, number> = { idle: 0, walk: 0, run: 0, rip: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 };
+  private readonly tgt: Record<Key, number> = { idle: 0, walk: 0, run: 0, carry: 0, rip: 0, interact: 0, ride: 0, struggle: 0, dodge: 0, stunned: 0, outDown: 0, outSit: 0 };
   private readonly dodgeSet = {} as Record<DodgeDir, THREE.AnimationAction>;
   private dodgeDir: DodgeDir = "left";
   private moveLat = 0; // unit-ish movement direction in the character's frame (+x = right, +y = forward)
@@ -108,7 +116,7 @@ export class CharacterAnimator {
   constructor(private readonly skeletonRoot: THREE.Object3D, private readonly model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, private readonly loco: Locomotion, startState: AnimState = "idle") {
     this.mixer = new THREE.AnimationMixer(skeletonRoot);
     KEYS.forEach((k) => {
-      const clip = clips.get(CLIP[k]) ?? clips.get("Idle");
+      const clip = clips.get(CLIP[k]) ?? clips.get("Idle_Loop");
       if (!clip) throw new Error(`missing clip ${CLIP[k]}`);
       const a = this.mixer.clipAction(clip);
       a.setEffectiveWeight(0);
@@ -134,7 +142,8 @@ export class CharacterAnimator {
     }
     this.actions.walk.setEffectiveTimeScale(0);
     this.actions.run.setEffectiveTimeScale(0);
-    for (const k of ["rip", "struggle", "dodge", "stunned", "outDown"] as Key[]) this.actions[k].paused = true;
+    this.actions.carry.setEffectiveTimeScale(0);
+    for (const k of ["rip", "interact", "ride", "struggle", "dodge", "stunned", "outDown"] as Key[]) this.actions[k].paused = true;
     this.phase = Math.random();
     this.group = this.toGroup(startState);
     this.snapWeights();
@@ -152,7 +161,7 @@ export class CharacterAnimator {
   }
 
   playOneShot(anim: AnimState): void {
-    if (anim === "idle" || anim === "walk" || anim === "run" || anim === "out") return;
+    if (anim === "idle" || anim === "walk" || anim === "run" || anim === "out" || anim === "carry" || anim === "ride" || anim === "interact") return;
     this.oneShot = anim;
     this.oneShotAge = 0;
     this.enter(this.toGroup(anim), anim);
@@ -169,7 +178,9 @@ export class CharacterAnimator {
       a.play();
     };
     switch (g) {
-      case "rip": reset("rip", 1); break;
+      case "rip": reset("rip", 1.6); break;
+      case "interact": reset("interact", 0.8); break;
+      case "ride": reset("ride", 1); break;
       case "struggle": reset("struggle", 1.5); break;
       case "dodge": {
         // pick the clip matching how the character was moving just before the dodge
@@ -206,6 +217,12 @@ export class CharacterAnimator {
         t.run = moving * r;
         break;
       }
+      case "carry": {
+        const moving = smooth(0.12, 0.7, speed);
+        t.idle = 1 - moving;
+        t.carry = moving;
+        break;
+      }
       case "out": {
         const down = this.actions.outDown;
         const done = down.time >= down.getClip().duration - FADE;
@@ -219,13 +236,13 @@ export class CharacterAnimator {
   }
 
   /** Called every frame. `desired` = PlayerView.anim, `speed` = PlayerView.speed (m/s). */
-  update(dt: number, desired: AnimState, speed: number, moveLat = 0, moveFwd = 0): void {
+  update(dt: number, desired: AnyAnim, speed: number, moveLat = 0, moveFwd = 0): void {
     this.t += dt;
     this.moveLat = moveLat;
     this.moveFwd = moveFwd;
     this.lastSpeed = speed;
     // one-shot lifetime
-    let effective: AnimState = desired;
+    let effective: AnyAnim = desired;
     if (this.oneShot) {
       this.oneShotAge += dt;
       const k: Key = this.oneShot as Key;
@@ -255,6 +272,9 @@ export class CharacterAnimator {
     if (this.group === "loco" && speed > 0.05) this.phase = (this.phase + dt * cyclesPerSec) % 1;
     this.actions.walk.time = (((this.phase * wc + L.walkOffset) % wc) + wc) % wc;
     this.actions.run.time = (((this.phase * rc + L.runOffset) % rc) + rc) % rc;
+    const cc = this.actions.carry.getClip().duration;
+    if (this.group === "carry" && speed > 0.05) this.phaseC = (this.phaseC + dt * Math.min(speed / Math.max(0.2, L.carrySpeed * cc), 1.5 / cc)) % 1;
+    this.actions.carry.time = (((this.phaseC * cc + L.carryOffset) % cc) + cc) % cc;
     this.actions.idle.timeScale = 1;
 
     // weight fade

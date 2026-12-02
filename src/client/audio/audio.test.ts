@@ -127,7 +127,7 @@ describe("createAudio unlock", () => {
     expect(handlers.pointerdown?.length).toBe(1); // still armed: retried on the next gesture
     handlers.pointerdown[0](); // second gesture retries resume
     expect(c.resume).toHaveBeenCalledTimes(2);
-    a.update({ t: 0, players: [], dropped: [], hud: { mode: "ffa", time: 0, timeLimit: null, aliveCount: 0, total: 0, stamina: 1, dodgeCd: 1, ripProgress: 0, threat: null, roleLine: "" } });
+    a.update({ t: 0, players: [], dropped: [], hud: { mode: "ffa", time: 0, timeLimit: null, aliveCount: 0, total: 0, stamina: 1, dodgeCd: 1, ripProgress: 0, threat: null, roleLine: "", floor: 1, digits: [], jailed: 0, catchersReleasedIn: 0, missions: [], cues: [], boost: false, interactProgress: 0, carryLine: "", cab: null, pa: null, role: "runner" }, items: [], cabs: [], spectating: null });
     a.onEvent({ type: "roundStart" });
     a.dispose();
     await vi.advanceTimersByTimeAsync(100);

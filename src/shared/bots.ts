@@ -2,6 +2,7 @@
 import { T } from "./config";
 import { angDiff, fwd, hasLOS } from "./map";
 import { pickOne, rand } from "./rng";
+import { mallBotInput } from "./mallBots";
 import { canRip, mayRip, ripperOf } from "./sim";
 import type { Input, Player, World } from "./types";
 
@@ -37,6 +38,7 @@ export function routeTo(world: World, b: Player, gx: number, gz: number): [numbe
  * Humanisation: reaction delay (noticing takes reactionT seconds) and rare mistakes (<= 1 per T.mistakeSpacing s).
  */
 export function botInput(world: World, b: Player, dt: number): Input {
+  if (world.mall) return mallBotInput(world, b, dt);
   b.thinkT -= dt; b.mistakeCd = Math.max(0, b.mistakeCd - dt); b.mistakeT = Math.max(0, b.mistakeT - dt);
   if (b.mistakeT <= 0) b.mistakeKind = null;
   const roleMode = world.mode === "oneSided" || world.mode === "oneVsAll" || world.mode === "zombie";

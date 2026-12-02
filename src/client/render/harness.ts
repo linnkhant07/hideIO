@@ -1,5 +1,7 @@
 // Dev page: /src/client/render/harness.html?debug=1 — arena with a free-fly camera and a quality dropdown.
 import { createRender, type RenderExtras } from "./index";
+import { getMallLevel } from "../../shared/level";
+import type { FloorId } from "../../shared/level/types";
 
 const VIEWS: Record<string, [number, number, number, number, number]> = {
   // x, y, z, yaw, pitch   (yaw 0 looks -z; -PI/2 looks +x)
@@ -13,6 +15,9 @@ const VIEWS: Record<string, [number, number, number, number, number]> = {
   shop: [-12, 1.55, -9.5, 0.3, 0.02],
   checkout: [0, 1.6, 10.5, 1.3, -0.25],
   pillar: [10, 1.55, 15, 0.45, 0.0],
+  // mall (?mall=1): x, y, z, yaw, pitch
+  m_l1_plaza: [0, 1.6, 26, 0, -0.05], m_l1_front: [-30, 1.6, 0, -1.2, -0.02], m_l2_atrium: [-26, 6.6, 0, -1.57, -0.12], m_l2_rail: [6, 6.6, 15, 0.5, -0.3],
+  m_l3_conc: [0, 11.6, 14, 0.2, -0.1], m_l1_up: [0, 1.6, 6, 0, 0.7], m_l1_esc: [-26, 1.6, 22, -0.3, 0.1], m_shop: [-21, 1.6, -12, 0, -0.05], m_shop3: [21, 11.6, 24, 3.14, -0.05], m_cabin: [10, 1.6, 12, 3.1, 0.05],
 };
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -35,7 +40,8 @@ addEventListener("resize", () => render.resize());
 
 async function main() {
   await render.init(canvas);
-  await render.buildArena("ffa");
+  const mall = new URLSearchParams(location.search).has("mall");
+  if (mall) { await render.buildLevel(getMallLevel()); render.setVisibleFloors([1, 2, 3]); } else await render.buildArena("ffa");
   const w = window as unknown as Record<string, unknown>;
   let last = performance.now();
   const frame = (now: number) => {
@@ -51,6 +57,7 @@ async function main() {
   };
   requestAnimationFrame(frame);
   w.__harness = {
+    setFloors: (f: FloorId[]) => render.setVisibleFloors(f), level: () => render.level?.stats(),
     ready: true, VIEWS, scene: render.scene, render,
     setView, setPose: (x: number, y: number, z: number, yaw: number, pitch: number) => Object.assign(pose, { x, y, z, yaw, pitch }),
     setQuality: (q: "low" | "med" | "high") => render.setQuality(q),

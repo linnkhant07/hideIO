@@ -1,4 +1,4 @@
-// Keyboard + mouse (pointer lock) input. WASD move, mouse look, Q look-behind, E / LMB rip,
+// Keyboard + mouse (pointer lock) input. WASD move, mouse look, Q look-behind, E / LMB rip, F interact, 1-5 pick, B boost,
 // Shift sprint (quick tap = dodge), Space dodge + struggle (+ spectate next when out).
 import type { Input } from "../shared/types";
 
@@ -21,6 +21,7 @@ const TAP_MS = 180;
 export function createInput(canvas: HTMLCanvasElement): HumanInput {
   const keys = new Set<string>();
   let yaw = 0, pitch = 0, mouseDown = false, lookBack = false, locked = false, spaceCount = 0;
+  let pickLatch: 0 | 1 | 2 | 3 | 4 | 5 = 0, boostLatch = false;
   let dodgeLatch = false, struggleLatch = false, shiftDownAt = 0, shiftUsed = false;
   let lockCb: (l: boolean) => void = () => {};
   const self = { sensitivity: 0.0022 };
@@ -30,6 +31,9 @@ export function createInput(canvas: HTMLCanvasElement): HumanInput {
     if (e.repeat || !locked) return;
     keys.add(e.code);
     if (e.code === "KeyQ") lookBack = true;
+    if (e.code === "KeyB") boostLatch = true;
+    if (e.code === "KeyE") spaceCount++; // spectate next when jailed (harmless otherwise)
+    const dg = /^Digit([1-5])$/.exec(e.code); if (dg) pickLatch = +dg[1] as 1 | 2 | 3 | 4 | 5;
     if (e.code === "Space") { dodgeLatch = true; struggleLatch = true; spaceCount++; }
     if (e.code === "ShiftLeft" || e.code === "ShiftRight") { shiftDownAt = performance.now(); shiftUsed = false; }
     if (e.code === "KeyW" || e.code === "KeyA" || e.code === "KeyS" || e.code === "KeyD" || e.code === "KeyE") shiftUsed = true;
@@ -66,14 +70,15 @@ export function createInput(canvas: HTMLCanvasElement): HumanInput {
         sprint: keys.has("ShiftLeft") || keys.has("ShiftRight"),
         rip: keys.has("KeyE") || mouseDown,
         dodge: dodgeLatch, struggle: struggleLatch,
+        interact: keys.has("KeyF"), pick: pickLatch, boost: boostLatch,
       };
-      dodgeLatch = false; struggleLatch = false;
+      dodgeLatch = false; struggleLatch = false; pickLatch = 0; boostLatch = false;
       return out;
     },
     get yaw() { return yaw; }, get pitch() { return pitch; }, get lookBack() { return lookBack; },
     get locked() { return locked; }, get spaceCount() { return spaceCount; },
     get sensitivity() { return self.sensitivity; }, set sensitivity(v: number) { self.sensitivity = v; },
-    reset() { keys.clear(); mouseDown = false; lookBack = false; dodgeLatch = false; struggleLatch = false; },
+    reset() { keys.clear(); mouseDown = false; lookBack = false; dodgeLatch = false; struggleLatch = false; pickLatch = 0; boostLatch = false; },
     requestLock() { try { const r = canvas.requestPointerLock() as unknown; if (r instanceof Promise) r.catch(() => { /* denied (e.g. Esc pressed during the request): user can click again */ }); } catch { /* denied: user can click again */ } },
     onLockChange(cb) { lockCb = cb; },
     dispose() {

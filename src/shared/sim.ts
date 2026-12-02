@@ -2,32 +2,18 @@
 import { MODES, T } from "./config";
 import { angDiff, collide, fwd, hasLOS, makeMap, wrapAngle } from "./map";
 import { pickOne, rand, randRange, shuffle } from "./rng";
-import type { GameEvent, Input, Mode, Personality, Player, World } from "./types";
-
-const PERSONALITIES: Personality[] = ["coward", "hunter", "traitor"];
+import { createMallWorld, mallCanRip, mallEliminate, mallStep, mallThreat } from "./mall";
+import { makePlayer } from "./player";
+import type { GameEvent, Input, Mode, Player, World } from "./types";
 
 export function createWorld(mode: Mode, names: { id: string; name: string; isBot: boolean }[], seed = 1): World {
+  if (mode === "mall") return createMallWorld(names, seed);
   const m = makeMap();
   const world: World = {
     mode, timeLimit: MODES[mode].timeLimit, revive: mode === "teams", rng: seed | 0, map: m.map, bounds: m.bounds, jail: m.jail,
     players: [], time: 0, dropped: [], over: false, winText: "", winners: [], events: [],
   };
-  const players: Player[] = names.map((n, i) => {
-    const [x, z] = m.spawns[i % m.spawns.length];
-    return {
-      id: n.id, name: n.name, isBot: n.isBot, x, z, yaw: rand(world) * Math.PI * 2, vx: 0, vz: 0,
-      alive: true, ripProgress: 0, ripTarget: null,
-      team: 0, role: "none", lives: 1, tagType: "normal", tagOn: true, carry: null, protectedT: 0, speedMul: 1, suspect: null,
-      stamina: 1, staminaDelay: 0, exhaustT: 0, dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: -1, recoverT: 0,
-      tearProgress: 0, tearStage: 0, struggleBonus: 0, struggleLock: 0, ripBuf: 0, dodgeBuf: 0, ripArmed: false,
-      prevRip: false, prevDodge: false, prevStruggle: false, warnLevel: 0, warnT: 0,
-      stats: { rips: 0, dodges: 0, struggles: 0, whiffs: 0, fleeT: 0, huntT: 0, mistakes: 0 },
-      goalX: x, goalZ: z, thinkT: 0, skill: 0.75 + rand(world) * 0.7,
-      personality: pickOne(world, PERSONALITIES), reactionT: randRange(world, T.botReactMin, T.botReactMax),
-      threatSeenT: 0, preySeenT: 0, mistakeCd: rand(world) * 10, mistakeT: 0, mistakeKind: null, ripBeingT: 0, defendRoll: 0,
-      stuckX: x, stuckZ: z, stuckT: 0, sideT: 0, sideDir: 1,
-    };
-  });
+  const players: Player[] = names.map((n, i) => { const [x, z] = m.spawns[i % m.spawns.length]; return makePlayer(world, n, x, z); });
   world.players = players;
   const bots = players.slice(1);
   switch (mode) {
@@ -65,6 +51,7 @@ export function createWorld(mode: Mode, names: { id: string; name: string; isBot
 /** Mode rule: may `a` rip `v`? "friendly" = allowed but punished (team-kill). */
 export function mayRip(world: World, a: Player, v: Player): "ok" | "friendly" | "no" {
   switch (world.mode) {
+    case "mall": return a.role === "chaser" && v.role === "hider" ? "ok" : "no";
     case "oneSided": case "oneVsAll": return a.role === "chaser" && v.role === "hider" ? "ok" : "no";
     case "teams": return a.team === v.team ? "friendly" : "ok";
     case "zombie":
@@ -77,6 +64,7 @@ export function mayRip(world: World, a: Player, v: Player): "ok" | "friendly" | 
 
 /** Can `a` currently rip `v`'s tag? (tag is on v's back; dodging victims are untouchable) */
 export function canRip(world: World, a: Player, v: Player): boolean {
+  if (world.mall) return mallCanRip(world, a, v);
   if (!a.alive || !v.alive || a.id === v.id || v.protectedT > 0 || v.dodgeT > 0 || !v.tagOn) return false;
   if (mayRip(world, a, v) === "no") return false;
   const dx = v.x - a.x, dz = v.z - a.z; const dist = Math.hypot(dx, dz);
@@ -90,6 +78,7 @@ export function canRip(world: World, a: Player, v: Player): boolean {
 
 /** Nearest hostile that could rip `me` (in the rear arc, with LOS, inside warn range). bearing: rad from my facing, + = to my left. */
 export function threatOf(world: World, me: Player): { dist: number; bearing: number; level: 1 | 2 } | null {
+  if (world.mall) return mallThreat(world, me);
   if (!me.alive || !me.tagOn) return null;
   let best: { dist: number; bearing: number; level: 1 | 2 } | null = null;
   for (const o of world.players) {
@@ -105,6 +94,7 @@ export function threatOf(world: World, me: Player): { dist: number; bearing: num
 
 export function eliminate(world: World, p: Player) {
   if (!p.alive) return;
+  if (world.mall) { mallEliminate(world, p); return; }
   if (world.revive) world.dropped.push({ owner: p.id, x: p.x, z: p.z });
   if (p.carry) { world.dropped.push({ owner: p.carry, x: p.x, z: p.z }); p.carry = null; }
   p.alive = false; p.tagOn = false; p.ripProgress = 0; p.ripTarget = null; p.vx = p.vz = 0; p.dodgeT = 0;
@@ -166,6 +156,7 @@ const endRip = (a: Player) => { a.ripProgress = 0; a.ripTarget = null; a.struggl
 export const ripperOf = (world: World, v: Player) => world.players.find((a) => a.alive && a.ripTarget === v.id);
 
 export function step(world: World, inputs: Map<string, Input>, dt: number) {
+  if (world.mall) { mallStep(world, inputs, dt); return; }
   world.events = [];
   if (world.over) return;
   world.time += dt;

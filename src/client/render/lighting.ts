@@ -3,6 +3,10 @@ import * as THREE from "three";
 export interface Lighting {
   group: THREE.Group;
   hero: THREE.DirectionalLight;
+  hemi: THREE.HemisphereLight;
+  /** mall: single skylight sun (shadows through the atrium), legacy coloured accents off */
+  setMallMode(bounds: { x: number; z: number; w: number; d: number }): void;
+  followSun(x: number, z: number): void;
   accents: THREE.PointLight[]; // [jail, pink, cyan]
   setShadowSize(px: number): void;
   setAccentCount(n: number): void;
@@ -32,15 +36,26 @@ export function createLighting(jail: [number, number]): Lighting {
   const pink = new THREE.PointLight(0xff4fa8, 9, 12, 2); pink.position.set(-9, 2.2, -12.5);
   const cyan = new THREE.PointLight(0x4fe0ff, 8, 12, 2); cyan.position.set(9, 2.2, 12.5);
   const accents = [jailL, pink, cyan];
+  let mallMode = false;
   group.add(...accents);
 
   return {
-    group, hero, accents,
+    group, hero, hemi, accents,
+    setMallMode(b) {
+      mallMode = true;
+      accents.forEach((l) => { l.visible = false; });
+      hemi.color.set(0xfff6ea); hemi.groundColor.set(0xe9e2d6); hemi.intensity = 0.7;
+      hero.color.set(0xfff4e2); hero.intensity = 1.5;
+      hero.position.set(b.x + 14, 70, b.z + 22); hero.target.position.set(b.x, 0, b.z);
+      const c = hero.shadow.camera; c.left = -b.w / 2 - 4; c.right = b.w / 2 + 4; c.top = b.d / 2 + 4; c.bottom = -b.d / 2 - 4; c.near = 20; c.far = 140; c.updateProjectionMatrix();
+      hero.shadow.bias = -0.0004; hero.shadow.normalBias = 0.05;
+    },
+    followSun() { /* sun is fixed over the whole footprint: stable shadows, no swimming */ },
     setShadowSize(px) {
       if (hero.shadow.mapSize.x === px) return;
       hero.shadow.mapSize.set(px, px);
       hero.shadow.map?.dispose(); hero.shadow.map = null;
     },
-    setAccentCount(n) { accents.forEach((l, i) => { l.visible = i < n; }); },
+    setAccentCount(n) { accents.forEach((l, i) => { l.visible = !mallMode && i < n; }); },
   };
 }

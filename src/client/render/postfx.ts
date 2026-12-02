@@ -22,6 +22,8 @@ export interface PostFx {
   apply(q: QualitySettings): void;
   render(dt: number): void;
   dispose(): void;
+  /** mall look: neutral contact-shadow tint, less vignette */
+  setMall(on: boolean): void;
 }
 
 /** Render -> N8AO -> EffectPass(Exposure, Bloom, Vignette, ToneMapping) -> SMAA. HalfFloat, multisampling 0. */
@@ -65,6 +67,11 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       smaa.enabled = q.smaa;
     },
     render(dt) { composer.render(dt); },
+    setMall(on) {
+      ao.configuration.color = new THREE.Color(on ? 0x2d2a28 : 0x3a1d52);
+      ao.configuration.aoRadius = on ? 1.6 : 1.1; ao.configuration.intensity = on ? 2.4 : 3.2;
+      vignette.darkness = on ? 0.3 : 0.5;
+    },
     dispose() { composer.dispose(); },
   };
 }

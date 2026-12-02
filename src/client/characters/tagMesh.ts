@@ -5,8 +5,8 @@ import type { TagType } from "../../shared/types";
 // The tag is a subdivided plane whose vertices are bent on the CPU (18 verts) when tagTear changes:
 // it peels from the right edge, curling away from the back, like ripping a velcro patch.
 
-export const TAG_W = 0.7;
-export const TAG_H = 0.44;
+export const TAG_W = 0.34;  // stiff cloth patch on the back, deliberately larger than real so colour + glyph read at ~8 m
+export const TAG_H = 0.21;
 const SEG = 12;
 const FONT_STACK = "'Jua', 'Black Han Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Nanum Gothic', 'Arial Rounded MT Bold', system-ui, sans-serif";
 

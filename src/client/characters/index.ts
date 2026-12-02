@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AnimState, CharacterApi, PlayerView, RenderApi } from "../api";
+import { floorY, type FloorId } from "../../shared/level/types";
 import { CharacterAnimator, measureLocomotion, type Locomotion } from "./animator";
 import { createCharacterRig, loadCastAssets, pickLook, type CastAssets, type CharacterRig } from "./characterFactory";
 import { DroppedTag } from "./droppedTag";
@@ -20,6 +21,8 @@ interface Entry {
   px: number; pz: number; vLat: number; vFwd: number; // previous position + smoothed local-frame velocity (dodge direction)
   view: PlayerView;
   seenAt: number;
+  carryMesh: THREE.Mesh | null;
+  carryKey: string;
 }
 
 export type CharactersModule = CharacterApi & { ready: Promise<void>; stats(): { characters: number; drawCalls: number; loco: Locomotion | null } };
@@ -50,8 +53,8 @@ export function createCharacters(render: RenderApi): CharactersModule {
 
   const applyHidden = (e: Entry) => {
     // hidden = colour-less material: invisible in first person but the mesh still casts its shadow
-    e.rig.body.material = e.hidden ? e.rig.shadowOnly : e.rig.bodyMaterial;
-    if (e.rig.accessory) e.rig.accessory.material = e.hidden ? e.rig.shadowOnly : (e.rig.accessory.userData.mat as THREE.Material);
+    e.rig.meshes.forEach((m, i) => { m.material = e.hidden ? e.rig.shadowOnly : e.rig.materials[i]; });
+    if (e.carryMesh) e.carryMesh.visible = !e.hidden;
     if (e.tag) e.tag.mesh.visible = !e.hidden;
     if (e.plate) e.plate.group.visible = !e.hidden;
   };
@@ -63,7 +66,7 @@ export function createCharacters(render: RenderApi): CharactersModule {
     const rig = createCharacterRig(assets, look);
     const anim = new CharacterAnimator(rig.skeletonRoot, rig.model, assets.clips, loco, p.alive ? p.anim : "out");
     const tex = createTagTexture(p.name, p.tagType);
-    const e: Entry = { rig, anim, tex, tagMat: makeTagMaterial(tex), tag: null, tagType: p.tagType, plate: null, plateTeam: -1, hidden: hiddenIds.has(p.id), px: p.x, pz: p.z, vLat: 0, vFwd: 0, view: p, seenAt: frame };
+    const e: Entry = { rig, anim, tex, tagMat: makeTagMaterial(tex), tag: null, tagType: p.tagType, plate: null, plateTeam: -1, hidden: hiddenIds.has(p.id), px: p.x, pz: p.z, vLat: 0, vFwd: 0, view: p, seenAt: frame, carryMesh: null, carryKey: "" };
     group.add(rig.root);
     if (e.hidden) applyHidden(e);
     entries.set(p.id, e);
@@ -74,6 +77,7 @@ export function createCharacters(render: RenderApi): CharactersModule {
     taken.delete(e.rig.look.key);
     e.rig.root.removeFromParent();
     e.anim.dispose();
+    e.carryMesh?.geometry.dispose(); (e.carryMesh?.material as THREE.Material | undefined)?.dispose();
     e.tag?.dispose();
     e.plate?.dispose();
     e.tagMat.dispose();
@@ -103,7 +107,10 @@ export function createCharacters(render: RenderApi): CharactersModule {
       e.seenAt = frame;
       e.view = p;
       const r = e.rig;
-      r.root.position.set(p.x, 0, p.z);
+      r.root.position.set(p.x, p.y ?? 0, p.z);
+      // hide bodies on floors that are not rendered (the level only draws the floors session asked for)
+      const vf = (render as unknown as { visibleFloors?: readonly FloorId[] }).visibleFloors;
+      r.root.visible = !vf || vf.length === 0 || vf.some((f) => Math.abs((p.y ?? 0) - floorY(f)) < 5.2);
       r.root.rotation.y = p.yaw;
       // movement direction in the character's frame (forward = -Z at yaw 0, right = +X): picks left/right dodge clip
       if (dt > 0) {
@@ -114,11 +121,28 @@ export function createCharacters(render: RenderApi): CharactersModule {
         e.vLat += (lat - e.vLat) * k; e.vFwd += (fwd - e.vFwd) * k;
       }
       e.px = p.x; e.pz = p.z;
-      e.anim.update(dt, p.alive ? p.anim : "out", p.speed, e.vLat, e.vFwd);
+      e.anim.update(dt, p.alive ? (p.interacting && p.anim === "idle" ? "interact" : p.anim) : "out", p.speed, e.vLat, e.vFwd);
 
       // protected: soft pulse (steady glow when the reduce-flashes setting is on; 3.3 Hz flicker is a WCAG risk)
       const pr = p.protectedT > 0 ? (getSettings().reduceFlashes ? 0.3 : 0.25 + 0.2 * Math.sin(frame * 0.35)) : 0;
-      r.bodyMaterial.emissive.setRGB(pr, pr, pr * 0.8);
+      for (const m of r.materials) m.emissive.setRGB(pr, pr, pr * 0.8);
+
+      // carried item in the right hand (visible to catchers)
+      const ck = p.carry ? `${p.carry}:${p.carryColour}` : "";
+      if (ck !== e.carryKey) {
+        e.carryKey = ck;
+        if (e.carryMesh) { e.carryMesh.removeFromParent(); (e.carryMesh.material as THREE.Material).dispose(); e.carryMesh.geometry.dispose(); e.carryMesh = null; }
+        if (p.carry) {
+          const geo = p.carry === "ball" ? new THREE.SphereGeometry(0.13, 14, 10) : p.carry === "crate" ? new THREE.BoxGeometry(0.34, 0.26, 0.3) : new THREE.BoxGeometry(0.1, 0.03, 0.05);
+          const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.carryColour, roughness: 0.4, emissive: p.carryColour, emissiveIntensity: 0.2 }));
+          mesh.castShadow = true;
+          // rig units: the hand bone lives in the unscaled rig, so offsets are divided by the model scale
+          const k = 1 / (assets.scale * r.look.height);
+          mesh.scale.setScalar(k); mesh.position.set(0, 0.07 * k, 0.1 * k);
+          r.handR.add(mesh); e.carryMesh = mesh;
+        }
+        if (e.carryMesh) e.carryMesh.visible = !e.hidden;
+      }
 
       // tag
       if (p.tagType !== e.tagType) {
@@ -190,7 +214,7 @@ export function createCharacters(render: RenderApi): CharactersModule {
       dropped.set(owner, d);
     },
     stats() {
-      return { characters: entries.size, drawCalls: [...entries.values()].reduce((n, e) => n + 1 + (e.rig.accessory ? 1 : 0) + (e.tag ? 1 : 0), 0), loco };
+      return { characters: entries.size, drawCalls: [...entries.values()].reduce((n, e) => n + 1 + e.rig.meshes.length + (e.tag ? 1 : 0), 0), loco };
     },
   };
 }

@@ -3,6 +3,10 @@
 import { botInput } from "../shared/bots";
 import { T } from "../shared/config";
 import { createWorld, eliminate, ripperOf, step, threatOf } from "../shared/sim";
+import { createMallWorld } from "../shared/mall";
+import { cabViews, getMallHud, playerView, visibleItems } from "../shared/mallView";
+import type { FloorId, LevelData } from "../shared/level/types";
+import type { MallFx } from "../shared/mallTypes";
 import type { GameEvent, Input, Mode, Player, World } from "../shared/types";
 import type { AnimState, FxEvent, HudView, Modules, PlayerView, Snapshot } from "./api";
 import { toHudBearing } from "./bearing";
@@ -50,7 +54,9 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
   const characters = m.characters as Modules["characters"] & Partial<Pick<CharactersModule, "ready">>;
   const input: HumanInput | null = opts.autoplay ? null : createInput(opts.canvas);
   let world: World | null = null;
-  let mode: Mode = opts.mode ?? "ffa";
+  let mode: Mode = opts.mode ?? "mall";
+  let role: "runner" | "catcher" = "runner";
+  let lastPa: string | null = null, spectateId: string | null = null;
   let snapshot: Snapshot | null = null;
   let acc = 0, last = 0, raf = 0, ended = false, spectateIdx = 0, seenSpace = 0, round = 0, frames = 0;
   // pause bookkeeping: the sim steps only when none of these hold
@@ -68,7 +74,9 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
   function makeWorld(seed: number) {
     endQueued = false;
     const names = [{ id: ME, name: "YOU", isBot: opts.autoplay }, ...NAMES.map((n, i) => ({ id: "bot" + i, name: n, isBot: true }))];
-    world = createWorld(mode, names, seed);
+    world = mode === "mall" ? createMallWorld(names, seed, { humanRole: role }) : createWorld(mode, names, seed);
+    lastPa = null; spectateId = null;
+    if (world.mall) ui.setLevel?.(world.mall.level);
     prev = new Map(); knownDropped = new Set(); acc = 0; ended = false; overT = 0; introShown = false; spectateIdx = 0;
     for (const p of world.players) prev.set(p.id, { x: p.x, z: p.z });
   }
@@ -101,9 +109,20 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
     for (const p of w.players) { const q = prev.get(p.id)!; q.x = p.x; q.z = p.z; }
     step(w, inputsFor(w), DT);
     for (const ev of w.events) for (const fx of toFx(ev)) dispatch(fx);
+    if (w.mall) for (const f of w.mall.fx) for (const fx of mallFx(f)) dispatch(fx);
     for (const d of w.dropped) if (!knownDropped.has(d.owner)) { knownDropped.add(d.owner); characters.spawnDroppedTag(d.owner, d.x, d.z); }
     for (const o of knownDropped) if (!w.dropped.some((d) => d.owner === o)) knownDropped.delete(o);
     checkOver(w);
+  }
+
+  function mallFx(f: MallFx): FxEvent[] {
+    switch (f.type) {
+      case "released": return [{ type: "caption", text: "CATCHERS RELEASED!", tone: "hype" }];
+      case "tagged": return [];
+      case "pa": lastPa = f.text; return [f];
+      case "missionDone": return [f, { type: "caption", text: "MISSION COMPLETE!", tone: "hype" }];
+      default: return [f];
+    }
   }
 
   // events from the sim -> api FxEvent list
@@ -161,14 +180,18 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
     if (p.recoverT > 0) return "stunned";
     if (ripperOf(w, p)) return "struggle";
     if (p.ripTarget) return "rip";
+    if (p.conn || p.cab) return "ride";
+    if (p.interacting) return "interact";
     if (speed > T.walkSpeed * p.speedMul * 1.1) return "run";
+    if (p.item && speed < T.walkSpeed * p.speedMul * 1.1) return "carry";
     return speed > 0.3 ? "walk" : "idle";
   }
 
   function roleLine(w: World, me: Player): string {
-    if (!me.alive) return "OUT, jailed. Space: next player";
+    if (!me.alive) return "OUT, jailed. Space / E: next player";
     const carry = me.carry ? `  ·  Carrying ${nameOf(me.carry)}'s tag → run into the JAIL!` : "";
     switch (w.mode) {
+      case "mall": return me.role === "chaser" ? "CATCHER: rip runner tags (E). Runners are racing for the 5-digit code" : "RUNNER: missions give code digits. F = interact. Don't get ripped!";
       case "oneSided": return me.role === "chaser" ? "CHASER — can't be ripped" : "HIDER — survive! Chasers are red";
       case "oneVsAll": return "You are the lone CHASER — rip all hiders (you're a bit faster)";
       case "teams": return `Team ${me.team === 1 ? "RED" : "BLUE"} — don't rip teammates!${carry}`;
@@ -190,6 +213,7 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
         yaw: p.id === ME && input && p.alive ? input.yaw : p.yaw, speed, anim: animOf(w, p, speed),
         alive: p.alive, tagOn: p.tagOn, tagTear: p.tearProgress, team: p.team, role: p.role, tagType: p.tagType,
         isMe: p.id === ME, ripTargetId: p.ripTarget, protectedT: p.protectedT,
+        ...(w.mall ? playerView(w, p) : { floor: 1 as FloorId, y: 0, carry: null, carryColour: 0, onConnector: null, inCab: null, interacting: false }),
       };
     });
     const th = threatOf(w, me);
@@ -197,8 +221,19 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
       mode: w.mode, time: w.time, timeLimit: w.timeLimit, aliveCount: w.players.filter((p) => p.alive).length, total: w.players.length,
       stamina: me.stamina, dodgeCd: 1 - me.dodgeCd / T.dodgeCd, ripProgress: Math.min(1, me.ripProgress / T.ripTime),
       threat: th ? { dist: th.dist, bearing: toHudBearing(th.bearing, viewOffset()) } : null, roleLine: roleLine(w, me),
+      floor: me.floor, digits: [], jailed: 0, catchersReleasedIn: 0, missions: [], cues: [], boost: false, interactProgress: 0, carryLine: "", cab: null, pa: null, role: me.role === "chaser" ? "catcher" : "runner",
     };
-    return { t: w.time, players, dropped: w.dropped.map((d) => ({ owner: d.owner, x: d.x, z: d.z })), hud };
+    if (w.mall) {
+      const mh = getMallHud(w, ME);
+      Object.assign(hud, mh, { pa: lastPa });
+      const runners = w.players.filter((p) => p.role === "hider");
+      hud.aliveCount = runners.filter((p) => p.alive).length; hud.total = runners.length;
+      if (mh.exitProgress > 0.001) hud.carryLine = `OPENING THE EXIT ${Math.round(mh.exitProgress * 100)}%`;
+    }
+    return {
+      t: w.time, players, dropped: w.dropped.map((d) => ({ owner: d.owner, x: d.x, z: d.z })), hud,
+      items: w.mall ? visibleItems(w) : [], cabs: w.mall ? cabViews(w) : [], spectating: spectateId,
+    };
   }
 
   /** Hide exactly one body (the one the first-person camera sits in); un-hide the previous. */
@@ -231,14 +266,18 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
     // camera: first person on me, or on a spectated survivor once I'm out
     let focus = snapshot.players.find((p) => p.isMe)!;
     if (!me.alive) {
-      const alive = snapshot.players.filter((p) => p.alive);
+      let alive = snapshot.players.filter((p) => p.alive && (!w.mall || p.role === me.role));
+      if (!alive.length) alive = snapshot.players.filter((p) => p.alive);
       if (input && input.spaceCount !== seenSpace) { spectateIdx++; seenSpace = input.spaceCount; }
-      if (alive.length) { spectateIdx %= alive.length; focus = alive[spectateIdx]; }
-    }
+      if (alive.length) { spectateIdx %= alive.length; focus = alive[spectateIdx]; spectateId = focus.id; }
+    } else spectateId = null;
+    snapshot.spectating = spectateId;
+    if (w.mall) render.setVisibleFloors?.(visibleFloors(w.mall.level, focus));
     if (!lobby && !react?.active) hideBodyOf(focus.id);
     const yaw = focus.isMe && input ? input.yaw : focus.yaw;
     const pitch = focus.isMe && input ? input.pitch : 0;
-    render.setCamera({ x: focus.x, y: EYE, z: focus.z, yaw, pitch, lookBack: !!input?.lookBack && me.alive, offset: juice.cameraOffset() });
+    ui.setPitch?.(pitch);
+    render.setCamera({ x: focus.x, y: focus.y + EYE, z: focus.z, yaw, pitch, lookBack: !!input?.lookBack && me.alive, offset: juice.cameraOffset() });
     if (!lobby) ui.update(snapshot);
     audio.update(snapshot);
     if (!buildingArena) { render.render(rawDt); if (loaded) frames++; }
@@ -251,7 +290,7 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
     if (builtMode === mode) return;
     // the arena is mode-independent in M1, so this only runs once; if it ever rebuilds we stop presenting meanwhile
     buildingArena = true;
-    try { await render.buildArena(mode); builtMode = mode; } finally { buildingArena = false; }
+    try { if (mode === "mall" && world?.mall && typeof render.buildLevel === "function") await render.buildLevel(world.mall.level); else await render.buildArena(mode); builtMode = mode; } finally { buildingArena = false; }
   }
   async function preload() {
     await ensureArena();
@@ -265,7 +304,12 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
     document.exitPointerLock();
     const w = world, me = w.players.find((p) => p.id === ME)!;
     ui.hideHud?.();
-    const choice = await ui.showResult(w.winners.includes(ME) ? `YOU WIN — ${w.winText}` : w.winText, {
+    const oc = w.mall?.outcome;
+    const head = oc === "escape" ? "GOLD! THE EXIT OPENS" : oc === "survive" ? "SILVER, SURVIVED" : oc === "catchers" ? "CATCHERS WIN" : null;
+    const text = head ? `${head} — ${w.winText}` : w.winners.includes(ME) ? `YOU WIN — ${w.winText}` : w.winText;
+    const choice = await ui.showResult(text, w.mall ? {
+      digits: w.mall.digits, jailed: w.players.filter((p) => p.role === "hider" && !p.alive).length, rips: me.stats.rips, survivedSec: Math.round(w.time),
+    } : {
       rips: me.stats.rips, dodges: me.stats.dodges, struggles: me.stats.struggles, survivedSec: Math.round(w.time),
     });
     if (myRound !== round) return;
@@ -284,7 +328,7 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
   async function menuAndPlay() {
     if (!opts.autoplay) {
       menuOpen = true; ui.hideHud?.();
-      try { mode = (await ui.showMenu()).mode; } finally { menuOpen = false; }
+      try { const r = await ui.showMenu(); mode = r.mode; role = r.role; } finally { menuOpen = false; }
     }
     startRound(opts.seed + round);
     await beginPlay();
@@ -392,6 +436,22 @@ export function createSession(m: Modules, opts: SessionOpts): Session {
       removeEventListener("pointerdown", onUnlockAudio); removeEventListener("keydown", onUnlockAudio); overlay.dispose();
     },
   };
+}
+
+/** Floors the renderer must draw: own floor, both ends of a connector, cab span, and atrium sightlines. */
+function visibleFloors(lv: LevelData, f: PlayerView): FloorId[] {
+  const set = new Set<number>([f.floor]);
+  if (f.onConnector) {
+    const c = lv.connectors.find((q) => q.id === f.onConnector);
+    if (c?.kind === "stairs") { set.add(c.a.floor); set.add(c.b.floor); }
+    else if (c?.kind === "escalator") { set.add(c.from.floor); set.add(c.to.floor); }
+  }
+  const yf = f.y / 5 + 1; set.add(Math.floor(yf)); set.add(Math.ceil(yf));
+  for (const v of lv.voids) {
+    const r = v.sightZone;
+    if (Math.abs(f.x - r.x) <= r.w / 2 && Math.abs(f.z - r.z) <= r.d / 2) for (const vf of v.floors) if (Math.abs(vf - f.floor) <= 2) set.add(vf);
+  }
+  return [...set].filter((n) => n >= 0 && n <= 4 && (lv.activeFloors as number[]).includes(n)).sort() as FloorId[];
 }
 
 function makeOverlay() {

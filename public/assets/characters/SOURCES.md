@@ -1,20 +1,7 @@
-# Character assets: sources and licences
+# Character assets: sources and licences (all CC0)
 
-## Body kit: KayKit "Character Pack: Adventurers 1.0" (Kay Lousberg)
-- Source: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 (mirror of https://kaylousberg.itch.io/kaykit-adventurers)
-- Licence: Creative Commons Zero (CC0 1.0), stated in the pack's LICENSE.txt: "free to use in personal, educational and commercial projects" (credit appreciated, not required).
-- Used: Knight, Mage, Barbarian, Rogue, Rogue_Hooded GLBs (shared Rig_Medium skeleton + bundled animations).
-- Quaternius Universal Animation Library / Ultimate Modular packs were NOT used (no direct download link reachable by curl).
-
-## Derived files in this folder (generated, not hand-edited)
-Produced by `node src/client/characters/tools/buildCast.mjs <KayKit .../Characters/gltf>`:
-- knight.glb, knight_bare.glb, mage.glb, mage_bare.glb, barbarian.glb, barbarian_bare.glb, rogue.glb, rogue_hooded.glb:
-  six skinned body parts (+ optional hat/helmet) merged into ONE skinned primitive each; weapons, shields, capes and animations stripped.
-- anims.glb: Knight rig with 27 selected animations (Idle, Walking_A/B, Running_A/B, Interact, Use_Item, Hit_A/B, Dodge_*, Sit_Floor_*, Death_*, Cheer, ...).
-- Per-character colours are NOT in the files: the palette texture is remapped at runtime (characterFactory.ts) per cast member.
-
-## Procedural (code, no external asset)
-Glasses, cap, headband, bow tie and hair bun accessories, name-tag canvas, team marker chevrons, floor glow ring.
-
-## Fonts
-Tag text uses `Jua` / `Black Han Sans` when the UI layer has loaded them (OFL, owned by UI), then falls back to system Hangul-capable fonts.
+- **Quaternius "Universal Base Characters" [Standard/free]** (male + female base bodies, 5-6 hairstyles + beard). Page https://quaternius.itch.io/universal-base-characters shows "Asset license: Creative Commons Zero v1.0 Universal"; the pack's License_Standard.txt states CC0 1.0. Used: Superhero_Male/Female (Godot-UE glTF), Hair_Buns/Long/SimpleParted/Buzzed/BuzzedFemale/Beard.
+- **Quaternius "Universal Animation Library" 1 and 2 [Standard/free]**. Itch pages list "Creative Commons Zero v1" and each zip's License.txt states CC0 1.0. Used clips: Idle_Loop, Jog_Fwd_Loop, Sprint_Loop, Interact, PickUp_Table, Hit_Chest, Hit_Head, Roll, Sitting_Enter, Sitting_Idle_Loop (UAL1); Walk_Carry_Loop, Idle_Rail_Loop (UAL2).
+- Build: `node tools/buildCast2.mjs <UBC dir> <UAL1 dir> <UAL2 dir>` (textures to WebP 1024/512, meshes uncompressed so garment generation sees metric vertices, anims meshopt).
+- Outfits (hoodie/tee/pants/shorts/sneakers), accessories (cap, headband, glasses), name tag and carried items are generated in code, no external asset.
+- The earlier KayKit Adventurers files were removed.
